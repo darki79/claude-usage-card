@@ -199,6 +199,12 @@ The terminal and synthwave styles embed a subset of [VT323](https://github.com/p
 - `node test/forecast.test.js` and `node test/render.test.js` run the tests; the render test draws every style once.
 - `node tools/screenshots/shoot.mjs` renders `tools/screenshots/gallery.html` with sample data and writes all images in `docs/images/` (needs Playwright with Chromium).
 
+## Support
+
+If you like the card, you can [buy me a coffee](https://buymeacoffee.com/darki79). ☕
+
+[![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-darki79-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/darki79)
+
 ## License
 
 MIT (card code). The embedded font is licensed under the SIL Open Font License 1.1.

@@ -8,7 +8,7 @@ global.HTMLElement = class {
     this.shadowRoot = { addEventListener() {}, innerHTML: "", activeElement: null, querySelectorAll: () => [] };
   }
   appendChild(el) {
-    this.child = el;
+    (this.children ||= []).push(el);
   }
   dispatchEvent() {}
 };
@@ -211,7 +211,7 @@ cases.push({ style: "default", show_title: false, show_logo: false, show_pace: f
     const ed = new Editor();
     ed.hass = hassFor("en", false);
     ed.setConfig({ type: "custom:claude-usage-card", ...(style ? { style } : {}) });
-    const names = fieldNames(ed.child.schema);
+    const names = fieldNames(ed.children[0].schema);
     assert.strictEqual(names.includes('"name":"layout"'), expectLayout, `editor layout field for ${style}`);
   }
 

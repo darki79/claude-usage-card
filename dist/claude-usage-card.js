@@ -6,9 +6,10 @@
  * License: MIT
  */
 (() => {
-  const CARD_VERSION = "1.2.2";
+  const CARD_VERSION = "1.3.0";
   const CARD_TAG = "claude-usage-card";
   const EDITOR_TAG = "claude-usage-card-editor";
+  const FEATURE_TAG = "claude-usage-feature";
   const INTEGRATION_DOMAIN = "hass_claude_usage";
   const STYLES = ["default", "minimal", "terminal", "retro", "synthwave", "paper", "cupertino", "shell", "material", "matrix", "eink"];
 
@@ -45,6 +46,10 @@
     show_forecast_ok: true, // also show "Lasts until reset" when the limit is not reached
     show_history: false, // sparkline of the last hours (needs history)
     history_hours: 6,
+    highlight_binding: true, // mark the limit that will stop you first (uses the forecast)
+    show_budget: false, // usable percent per hour (session) or day (weekly) until the reset
+    show_details: false, // expandable section with the history of the last days (needs the recorder)
+    details_days: 7, // days shown in the details; the recorder keeps 10 by default
     stale_minutes: 30, // hint when data is older than this (0 = off)
     tap_action: { action: "more-info" },
     hold_action: { action: "none" },
@@ -72,6 +77,14 @@
   };
 
   const HOUR = 3600e3;
+  // stepped line through points, x over [start, start + span] as 0..100, y from 0..maxV to h..2
+  const stepPath = (pts, start, span, maxV, h) => {
+    const x = (t) => (Math.max(0, (t - start) / span) * 100).toFixed(2);
+    const y = (v) => (h - (Math.min(v, maxV) / maxV) * (h - 2)).toFixed(2);
+    let d = `M${x(pts[0].t)},${y(pts[0].v)}`;
+    for (let i = 1; i < pts.length; i++) d += ` H${x(pts[i].t)} V${y(pts[i].v)}`;
+    return d;
+  };
   const WINDOWS = { session: 5 * HOUR, weekly: 7 * 24 * HOUR };
   const windowOf = (kind) =>
     kind === "session" ? WINDOWS.session : String(kind || "").startsWith("weekly") ? WINDOWS.weekly : null;
@@ -106,6 +119,15 @@
       fc_hit: "Limit hit {t}",
       fc_ok: "Lasts until reset",
       fc_reached: "Limit used up",
+      budget_h: "Available: {v}%/h until reset",
+      budget_d: "Available: {v}%/day until reset",
+      details: "Details",
+      dt_week: "Last {n} days",
+      dt_short: "The recorder only has {n} days",
+      dt_hours: "Usage by time of day",
+      dt_days: "Usage by weekday",
+      dt_loading: "Loading history…",
+      dt_none: "No history in the recorder",
       pace_title: "{p}% of the period has passed",
       stale: "Last update {t} ago",
       d: "d",
@@ -167,8 +189,14 @@
         show_pace: "Pace marker",
         show_forecast: "Forecast",
         show_forecast_ok: "Show “Lasts until reset”",
+        highlight_binding: "Highlight the limit that stops you first",
         show_history: "Mini history",
-        history_hours: "History (hours)",
+        history_hours: "History",
+        show_budget: "Available per hour/day",
+        show_details: "Expandable details",
+        details_days: "Details span (data must be in the recorder)",
+        unit_hours: "hours",
+        unit_days: "days",
         stale_minutes: "Old data hint after (min, 0 = off)",
         colors: "Colors",
         color_ok: "Color OK",
@@ -209,6 +237,15 @@
       fc_hit: "Limit erreicht {t}",
       fc_ok: "Reicht bis zum Reset",
       fc_reached: "Limit ausgeschöpft",
+      budget_h: "Verfügbar: {v} %/Std bis zum Reset",
+      budget_d: "Verfügbar: {v} %/Tag bis zum Reset",
+      details: "Details",
+      dt_week: "Letzte {n} Tage",
+      dt_short: "Der Recorder hat nur {n} Tage",
+      dt_hours: "Verbrauch nach Uhrzeit",
+      dt_days: "Verbrauch nach Wochentag",
+      dt_loading: "Lade Verlauf …",
+      dt_none: "Kein Verlauf im Recorder",
       pace_title: "{p} % des Zeitraums sind vergangen",
       stale: "Stand vor {t}",
       d: "T",
@@ -270,8 +307,14 @@
         show_pace: "Tempo-Markierung",
         show_forecast: "Prognose",
         show_forecast_ok: "„Reicht bis zum Reset“ anzeigen",
+        highlight_binding: "Limit hervorheben, das zuerst greift",
         show_history: "Mini-Verlauf",
-        history_hours: "Verlauf (Stunden)",
+        history_hours: "Verlauf",
+        show_budget: "Verfügbar pro Std/Tag",
+        show_details: "Details zum Aufklappen",
+        details_days: "Details-Zeitraum (Daten müssen im Recorder vorliegen)",
+        unit_hours: "Stunden",
+        unit_days: "Tage",
         stale_minutes: "Hinweis auf alte Daten ab (Min, 0 = aus)",
         colors: "Farben",
         color_ok: "Farbe OK",
@@ -312,6 +355,15 @@
       fc_hit: "Limite atteinte {t}",
       fc_ok: "Suffit jusqu'à la réinitialisation",
       fc_reached: "Limite épuisée",
+      budget_h: "Disponible : {v} %/h jusqu'à la réinitialisation",
+      budget_d: "Disponible : {v} %/jour jusqu'à la réinitialisation",
+      details: "Détails",
+      dt_week: "{n} derniers jours",
+      dt_short: "L'enregistreur n'a que {n} jours",
+      dt_hours: "Utilisation par heure",
+      dt_days: "Utilisation par jour de la semaine",
+      dt_loading: "Chargement de l'historique…",
+      dt_none: "Aucun historique dans l'enregistreur",
       pace_title: "{p} % de la période sont écoulés",
       stale: "Dernière mise à jour il y a {t}",
       d: "j",
@@ -373,8 +425,14 @@
         show_pace: "Repère de rythme",
         show_forecast: "Prévision",
         show_forecast_ok: "Afficher « Suffit jusqu'à la réinitialisation »",
+        highlight_binding: "Mettre en évidence la limite atteinte en premier",
         show_history: "Mini-historique",
-        history_hours: "Historique (heures)",
+        history_hours: "Historique",
+        show_budget: "Disponible par heure/jour",
+        show_details: "Détails dépliables",
+        details_days: "Période des détails (données requises dans l'enregistreur)",
+        unit_hours: "heures",
+        unit_days: "jours",
         stale_minutes: "Avis de données anciennes après (min, 0 = désactivé)",
         colors: "Couleurs",
         color_ok: "Couleur OK",
@@ -415,6 +473,15 @@
       fc_hit: "Límite alcanzado {t}",
       fc_ok: "Alcanza hasta el restablecimiento",
       fc_reached: "Límite agotado",
+      budget_h: "Disponible: {v} %/h hasta el restablecimiento",
+      budget_d: "Disponible: {v} %/día hasta el restablecimiento",
+      details: "Detalles",
+      dt_week: "Últimos {n} días",
+      dt_short: "El registrador solo tiene {n} días",
+      dt_hours: "Uso por hora del día",
+      dt_days: "Uso por día de la semana",
+      dt_loading: "Cargando historial…",
+      dt_none: "No hay historial en el registrador",
       pace_title: "Ha pasado el {p} % del periodo",
       stale: "Última actualización hace {t}",
       d: "d",
@@ -476,8 +543,14 @@
         show_pace: "Marca de ritmo",
         show_forecast: "Previsión",
         show_forecast_ok: "Mostrar «Alcanza hasta el restablecimiento»",
+        highlight_binding: "Resaltar el límite que se alcanza primero",
         show_history: "Mini historial",
-        history_hours: "Historial (horas)",
+        history_hours: "Historial",
+        show_budget: "Disponible por hora/día",
+        show_details: "Detalles desplegables",
+        details_days: "Periodo de detalles (los datos deben estar en el registrador)",
+        unit_hours: "horas",
+        unit_days: "días",
         stale_minutes: "Aviso de datos antiguos tras (min, 0 = desactivado)",
         colors: "Colores",
         color_ok: "Color OK",
@@ -518,6 +591,15 @@
       fc_hit: "Limiet bereikt {t}",
       fc_ok: "Genoeg tot de reset",
       fc_reached: "Limiet opgebruikt",
+      budget_h: "Beschikbaar: {v} %/u tot de reset",
+      budget_d: "Beschikbaar: {v} %/dag tot de reset",
+      details: "Details",
+      dt_week: "Laatste {n} dagen",
+      dt_short: "De recorder heeft maar {n} dagen",
+      dt_hours: "Verbruik per tijdstip",
+      dt_days: "Verbruik per weekdag",
+      dt_loading: "Verloop laden…",
+      dt_none: "Geen verloop in de recorder",
       pace_title: "{p} % van de periode is voorbij",
       stale: "Laatste update {t} geleden",
       d: "d",
@@ -579,8 +661,14 @@
         show_pace: "Tempomarkering",
         show_forecast: "Prognose",
         show_forecast_ok: "„Genoeg tot de reset” tonen",
+        highlight_binding: "Limiet markeren die als eerste bereikt wordt",
         show_history: "Miniverloop",
-        history_hours: "Verloop (uren)",
+        history_hours: "Verloop",
+        show_budget: "Beschikbaar per uur/dag",
+        show_details: "Uitklapbare details",
+        details_days: "Periode details (gegevens moeten in de recorder staan)",
+        unit_hours: "uur",
+        unit_days: "dagen",
         stale_minutes: "Melding oude gegevens na (min, 0 = uit)",
         colors: "Kleuren",
         color_ok: "Kleur OK",
@@ -621,6 +709,15 @@
       fc_hit: "Limite raggiunto {t}",
       fc_ok: "Basta fino al reset",
       fc_reached: "Limite esaurito",
+      budget_h: "Disponibile: {v}%/h fino al reset",
+      budget_d: "Disponibile: {v}%/giorno fino al reset",
+      details: "Dettagli",
+      dt_week: "Ultimi {n} giorni",
+      dt_short: "Il recorder ha solo {n} giorni",
+      dt_hours: "Utilizzo per ora del giorno",
+      dt_days: "Utilizzo per giorno della settimana",
+      dt_loading: "Caricamento cronologia…",
+      dt_none: "Nessuna cronologia nel recorder",
       pace_title: "È trascorso il {p}% del periodo",
       stale: "Ultimo aggiornamento {t} fa",
       d: "g",
@@ -682,8 +779,14 @@
         show_pace: "Indicatore di ritmo",
         show_forecast: "Previsione",
         show_forecast_ok: "Mostra “Basta fino al reset”",
+        highlight_binding: "Evidenzia il limite raggiunto per primo",
         show_history: "Mini cronologia",
-        history_hours: "Cronologia (ore)",
+        history_hours: "Cronologia",
+        show_budget: "Disponibile per ora/giorno",
+        show_details: "Dettagli espandibili",
+        details_days: "Periodo dettagli (i dati devono essere nel recorder)",
+        unit_hours: "ore",
+        unit_days: "giorni",
         stale_minutes: "Avviso dati vecchi dopo (min, 0 = off)",
         colors: "Colori",
         color_ok: "Colore OK",
@@ -724,6 +827,15 @@
       fc_hit: "Limit osiągnięty {t}",
       fc_ok: "Wystarczy do resetu",
       fc_reached: "Limit wyczerpany",
+      budget_h: "Dostępne: {v}%/h do resetu",
+      budget_d: "Dostępne: {v}%/dzień do resetu",
+      details: "Szczegóły",
+      dt_week: "Ostatnie {n} dni",
+      dt_short: "Rejestrator ma tylko {n} dni",
+      dt_hours: "Zużycie według pory dnia",
+      dt_days: "Zużycie według dnia tygodnia",
+      dt_loading: "Wczytywanie historii…",
+      dt_none: "Brak historii w rejestratorze",
       pace_title: "Minęło {p}% okresu",
       stale: "Ostatnia aktualizacja {t} temu",
       d: "d",
@@ -785,8 +897,14 @@
         show_pace: "Znacznik tempa",
         show_forecast: "Prognoza",
         show_forecast_ok: "Pokaż „Wystarczy do resetu”",
+        highlight_binding: "Wyróżnij limit, który zostanie osiągnięty jako pierwszy",
         show_history: "Mini historia",
-        history_hours: "Historia (godziny)",
+        history_hours: "Historia",
+        show_budget: "Dostępne na godzinę/dzień",
+        show_details: "Rozwijane szczegóły",
+        details_days: "Zakres szczegółów (dane muszą być w rejestratorze)",
+        unit_hours: "godz.",
+        unit_days: "dni",
         stale_minutes: "Informacja o starych danych po (min, 0 = wył.)",
         colors: "Kolory",
         color_ok: "Kolor OK",
@@ -827,6 +945,15 @@
       fc_hit: "Limite atingido {t}",
       fc_ok: "Suficiente até o reinício",
       fc_reached: "Limite esgotado",
+      budget_h: "Disponível: {v}%/h até o reinício",
+      budget_d: "Disponível: {v}%/dia até o reinício",
+      details: "Detalhes",
+      dt_week: "Últimos {n} dias",
+      dt_short: "O gravador só tem {n} dias",
+      dt_hours: "Uso por hora do dia",
+      dt_days: "Uso por dia da semana",
+      dt_loading: "Carregando histórico…",
+      dt_none: "Sem histórico no gravador",
       pace_title: "{p}% do período já passou",
       stale: "Última atualização há {t}",
       d: "d",
@@ -888,8 +1015,14 @@
         show_pace: "Marcador de ritmo",
         show_forecast: "Previsão",
         show_forecast_ok: "Mostrar “Suficiente até o reinício”",
+        highlight_binding: "Destacar o limite atingido primeiro",
         show_history: "Mini histórico",
-        history_hours: "Histórico (horas)",
+        history_hours: "Histórico",
+        show_budget: "Disponível por hora/dia",
+        show_details: "Detalhes expansíveis",
+        details_days: "Período dos detalhes (os dados devem estar no gravador)",
+        unit_hours: "horas",
+        unit_days: "dias",
         stale_minutes: "Aviso de dados antigos após (min, 0 = desligado)",
         colors: "Cores",
         color_ok: "Cor OK",
@@ -930,6 +1063,15 @@
       fc_hit: "Gränsen nås {t}",
       fc_ok: "Räcker till återställningen",
       fc_reached: "Gränsen förbrukad",
+      budget_h: "Tillgängligt: {v} %/h till återställningen",
+      budget_d: "Tillgängligt: {v} %/dag till återställningen",
+      details: "Detaljer",
+      dt_week: "Senaste {n} dagarna",
+      dt_short: "Inspelaren har bara {n} dagar",
+      dt_hours: "Användning per tid på dygnet",
+      dt_days: "Användning per veckodag",
+      dt_loading: "Läser in historik…",
+      dt_none: "Ingen historik i inspelaren",
       pace_title: "{p} % av perioden har gått",
       stale: "Senast uppdaterad för {t} sedan",
       d: "d",
@@ -991,8 +1133,14 @@
         show_pace: "Taktmarkör",
         show_forecast: "Prognos",
         show_forecast_ok: "Visa ”Räcker till återställningen”",
+        highlight_binding: "Markera gränsen som nås först",
         show_history: "Minihistorik",
-        history_hours: "Historik (timmar)",
+        history_hours: "Historik",
+        show_budget: "Tillgängligt per timme/dag",
+        show_details: "Utfällbara detaljer",
+        details_days: "Detaljperiod (data måste finnas i inspelaren)",
+        unit_hours: "timmar",
+        unit_days: "dagar",
         stale_minutes: "Tips om gamla data efter (min, 0 = av)",
         colors: "Färger",
         color_ok: "Färg OK",
@@ -1033,6 +1181,15 @@
       fc_hit: "Grænsen nås {t}",
       fc_ok: "Rækker til nulstillingen",
       fc_reached: "Grænsen er brugt op",
+      budget_h: "Tilgængeligt: {v} %/t til nulstillingen",
+      budget_d: "Tilgængeligt: {v} %/dag til nulstillingen",
+      details: "Detaljer",
+      dt_week: "Seneste {n} dage",
+      dt_short: "Optageren har kun {n} dage",
+      dt_hours: "Forbrug efter tidspunkt",
+      dt_days: "Forbrug efter ugedag",
+      dt_loading: "Indlæser historik…",
+      dt_none: "Ingen historik i optageren",
       pace_title: "{p} % af perioden er gået",
       stale: "Sidst opdateret for {t} siden",
       d: "d",
@@ -1094,8 +1251,14 @@
         show_pace: "Tempomarkør",
         show_forecast: "Prognose",
         show_forecast_ok: "Vis »Rækker til nulstillingen«",
+        highlight_binding: "Fremhæv grænsen, der nås først",
         show_history: "Minihistorik",
-        history_hours: "Historik (timer)",
+        history_hours: "Historik",
+        show_budget: "Tilgængeligt pr. time/dag",
+        show_details: "Detaljer til udfoldning",
+        details_days: "Detaljeperiode (data skal findes i optageren)",
+        unit_hours: "timer",
+        unit_days: "dage",
         stale_minutes: "Hint om gamle data efter (min, 0 = fra)",
         colors: "Farver",
         color_ok: "Farve OK",
@@ -1136,6 +1299,15 @@
       fc_hit: "Grensen nås {t}",
       fc_ok: "Rekker til tilbakestillingen",
       fc_reached: "Grensen er brukt opp",
+      budget_h: "Tilgjengelig: {v} %/t til tilbakestillingen",
+      budget_d: "Tilgjengelig: {v} %/dag til tilbakestillingen",
+      details: "Detaljer",
+      dt_week: "Siste {n} dager",
+      dt_short: "Opptakeren har bare {n} dager",
+      dt_hours: "Forbruk etter tidspunkt",
+      dt_days: "Forbruk etter ukedag",
+      dt_loading: "Laster historikk…",
+      dt_none: "Ingen historikk i opptakeren",
       pace_title: "{p} % av perioden har gått",
       stale: "Sist oppdatert for {t} siden",
       d: "d",
@@ -1197,8 +1369,14 @@
         show_pace: "Tempomarkør",
         show_forecast: "Prognose",
         show_forecast_ok: "Vis «Rekker til tilbakestillingen»",
+        highlight_binding: "Fremhev grensen som nås først",
         show_history: "Minihistorikk",
-        history_hours: "Historikk (timer)",
+        history_hours: "Historikk",
+        show_budget: "Tilgjengelig per time/dag",
+        show_details: "Detaljer som kan utvides",
+        details_days: "Detaljeperiode (data må finnes i opptakeren)",
+        unit_hours: "timer",
+        unit_days: "dager",
         stale_minutes: "Hint om gamle data etter (min, 0 = av)",
         colors: "Farger",
         color_ok: "Farge OK",
@@ -1239,6 +1417,15 @@
       fc_hit: "Raja täyttyy {t}",
       fc_ok: "Riittää nollaukseen asti",
       fc_reached: "Raja käytetty",
+      budget_h: "Käytettävissä: {v} %/h nollaukseen asti",
+      budget_d: "Käytettävissä: {v} %/vrk nollaukseen asti",
+      details: "Tiedot",
+      dt_week: "Viimeiset {n} päivää",
+      dt_short: "Tallentimessa on vain {n} päivää",
+      dt_hours: "Käyttö kellonajan mukaan",
+      dt_days: "Käyttö viikonpäivän mukaan",
+      dt_loading: "Ladataan historiaa…",
+      dt_none: "Tallentimessa ei ole historiaa",
       pace_title: "{p} % jaksosta on kulunut",
       stale: "Päivitetty {t} sitten",
       d: "pv",
@@ -1300,8 +1487,14 @@
         show_pace: "Tahtimerkki",
         show_forecast: "Ennuste",
         show_forecast_ok: "Näytä ”Riittää nollaukseen asti”",
+        highlight_binding: "Korosta ensimmäisenä täyttyvä raja",
         show_history: "Minihistoria",
-        history_hours: "Historia (tunteja)",
+        history_hours: "Historia",
+        show_budget: "Käytettävissä tunnissa/päivässä",
+        show_details: "Avattavat tiedot",
+        details_days: "Tietojen jakso (tietojen on oltava tallentimessa)",
+        unit_hours: "tuntia",
+        unit_days: "päivää",
         stale_minutes: "Vanhan tiedon vihje (min, 0 = pois)",
         colors: "Värit",
         color_ok: "Väri OK",
@@ -1342,6 +1535,15 @@
       fc_hit: "Limit bude dosažen {t}",
       fc_ok: "Vystačí do resetu",
       fc_reached: "Limit vyčerpán",
+      budget_h: "K dispozici: {v} %/h do resetu",
+      budget_d: "K dispozici: {v} %/den do resetu",
+      details: "Podrobnosti",
+      dt_week: "Posledních {n} dní",
+      dt_short: "Rekordér má jen {n} dní",
+      dt_hours: "Spotřeba podle denní doby",
+      dt_days: "Spotřeba podle dne v týdnu",
+      dt_loading: "Načítání historie…",
+      dt_none: "Žádná historie v rekordéru",
       pace_title: "Uplynulo {p} % období",
       stale: "Poslední aktualizace před {t}",
       d: "d",
@@ -1403,8 +1605,14 @@
         show_pace: "Značka tempa",
         show_forecast: "Předpověď",
         show_forecast_ok: "Zobrazit „Vystačí do resetu“",
+        highlight_binding: "Zvýraznit limit, který se vyčerpá jako první",
         show_history: "Mini historie",
-        history_hours: "Historie (hodiny)",
+        history_hours: "Historie",
+        show_budget: "K dispozici za hodinu/den",
+        show_details: "Rozbalovací podrobnosti",
+        details_days: "Období podrobností (data musí být v rekordéru)",
+        unit_hours: "hodin",
+        unit_days: "dní",
         stale_minutes: "Upozornění na stará data po (min, 0 = vyp.)",
         colors: "Barvy",
         color_ok: "Barva OK",
@@ -1445,6 +1653,15 @@
       fc_hit: "Limită atinsă {t}",
       fc_ok: "Ajunge până la resetare",
       fc_reached: "Limită epuizată",
+      budget_h: "Disponibil: {v}%/h până la resetare",
+      budget_d: "Disponibil: {v}%/zi până la resetare",
+      details: "Detalii",
+      dt_week: "Ultimele {n} zile",
+      dt_short: "Recorderul are doar {n} zile",
+      dt_hours: "Consum după ora din zi",
+      dt_days: "Consum după ziua săptămânii",
+      dt_loading: "Se încarcă istoricul…",
+      dt_none: "Niciun istoric în recorder",
       pace_title: "A trecut {p}% din perioadă",
       stale: "Ultima actualizare acum {t}",
       d: "z",
@@ -1506,8 +1723,14 @@
         show_pace: "Marcaj de ritm",
         show_forecast: "Prognoză",
         show_forecast_ok: "Afișează „Ajunge până la resetare”",
+        highlight_binding: "Evidențiază limita atinsă prima",
         show_history: "Mini istoric",
-        history_hours: "Istoric (ore)",
+        history_hours: "Istoric",
+        show_budget: "Disponibil pe oră/zi",
+        show_details: "Detalii extensibile",
+        details_days: "Perioadă detalii (datele trebuie să existe în recorder)",
+        unit_hours: "ore",
+        unit_days: "zile",
         stale_minutes: "Indiciu date vechi după (min, 0 = oprit)",
         colors: "Culori",
         color_ok: "Culoare OK",
@@ -1548,6 +1771,15 @@
       fc_hit: "Hámarki náð {t}",
       fc_ok: "Dugar fram að endurstillingu",
       fc_reached: "Hámark uppurið",
+      budget_h: "Til ráðstöfunar: {v}%/klst fram að endurstillingu",
+      budget_d: "Til ráðstöfunar: {v}%/dag fram að endurstillingu",
+      details: "Nánar",
+      dt_week: "Síðustu {n} dagar",
+      dt_short: "Skráningin hefur aðeins {n} daga",
+      dt_hours: "Notkun eftir tíma dags",
+      dt_days: "Notkun eftir vikudegi",
+      dt_loading: "Hleð ferli…",
+      dt_none: "Enginn ferill í skráningunni",
       pace_title: "{p}% af tímabilinu er liðið",
       stale: "Síðast uppfært fyrir {t}",
       d: "d",
@@ -1609,8 +1841,14 @@
         show_pace: "Hraðamerki",
         show_forecast: "Spá",
         show_forecast_ok: "Sýna „Dugar fram að endurstillingu“",
+        highlight_binding: "Auðkenna mörkin sem nást fyrst",
         show_history: "Smáferill",
-        history_hours: "Ferill (klukkustundir)",
+        history_hours: "Ferill",
+        show_budget: "Til ráðstöfunar á klst/dag",
+        show_details: "Nánar til að opna",
+        details_days: "Tímabil nánari upplýsinga (gögn verða að vera í skráningunni)",
+        unit_hours: "klst",
+        unit_days: "dagar",
         stale_minutes: "Ábending um gömul gögn eftir (mín., 0 = af)",
         colors: "Litir",
         color_ok: "Litur í lagi",
@@ -1840,8 +2078,16 @@
       root.addEventListener("contextmenu", (ev) => {
         if (this._hasAction("hold_action")) ev.preventDefault();
       });
+      root.addEventListener("click", (ev) => {
+        if (this._isToggle(ev)) this._toggleDetails();
+      });
       root.addEventListener("keydown", (ev) => {
         if (ev.key !== "Enter" && ev.key !== " ") return;
+        if (this._isToggle(ev)) {
+          ev.preventDefault();
+          this._toggleDetails();
+          return;
+        }
         const nav = this._navTarget(ev);
         if (nav) {
           ev.preventDefault();
@@ -1882,6 +2128,7 @@
       this._html = "";
       this._reported = this._reportedAt = 0;
       this._render();
+      this._fetchLong(true);
     }
 
     set hass(hass) {
@@ -1900,6 +2147,7 @@
       this._timer = setInterval(() => {
         this._render();
         this._fetchHistory(false);
+        this._fetchLong(false);
       }, 30000);
     }
 
@@ -1955,6 +2203,137 @@
       }
     }
 
+    // ------------------------------------------------------------ details
+
+    _isToggle(ev) {
+      return ev.composedPath().some((n) => n.dataset && n.dataset.toggle);
+    }
+
+    _detailDays() {
+      return Math.min(90, Math.max(1, Math.round(Number(this._config.details_days)) || 7));
+    }
+
+    _toggleDetails() {
+      this._open = !this._open;
+      this._render();
+      if (this._open) this._fetchLong(true);
+    }
+
+    // 7 days of every limit sensor; only while the details are open
+    async _fetchLong(force) {
+      if (!this._open || !this._config.show_details || !this._hass || typeof this._hass.callWS !== "function") return;
+      const now = Date.now();
+      const fresh = this._longDays === this._detailDays() && this._longAt && now - this._longAt < (force ? 60e3 : 15 * 60e3);
+      if (this._longLoading || fresh) return;
+      const ids = this._limitIds();
+      if (!ids.length) return;
+      this._longLoading = true;
+      try {
+        const res = await this._hass.callWS({
+          type: "history/history_during_period",
+          start_time: new Date(now - this._detailDays() * 24 * HOUR).toISOString(),
+          end_time: new Date(now).toISOString(),
+          entity_ids: ids,
+          minimal_response: true,
+          no_attributes: true,
+          significant_changes_only: false,
+        });
+        const long = {};
+        for (const id of ids)
+          long[id] = ((res && res[id]) || [])
+            .map((e) => ({ t: (e.lu != null ? e.lu : e.lc) * 1000, v: parseFloat(e.s) }))
+            .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.v))
+            .sort((a, b) => a.t - b.t);
+        this._long = long;
+        this._longDays = this._detailDays();
+      } catch (e) {
+        this._long = this._long || {};
+      } finally {
+        this._longAt = Date.now();
+        this._longLoading = false;
+        this._render();
+      }
+    }
+
+    // usage increases summed per bucket (hour of day or weekday in the HA time zone)
+    _buckets(series, n, pick) {
+      const tz = this._hass.config && this._hass.config.time_zone;
+      let f;
+      try {
+        f = new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", weekday: "short", ...(tz ? { timeZone: tz } : {}) });
+      } catch (e) {
+        f = new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", weekday: "short" });
+      }
+      const out = new Array(n).fill(0);
+      for (let i = 1; i < series.length; i++) {
+        const d = series[i].v - series[i - 1].v;
+        if (d <= 0) continue; // a drop is a reset
+        const parts = Object.fromEntries(f.formatToParts(new Date(series[i].t)).map((x) => [x.type, x.value]));
+        out[pick(parts)] += d;
+      }
+      return out;
+    }
+
+    _barsHtml(vals, labels) {
+      const max = Math.max(...vals);
+      const bars = vals
+        .map((v) => `<i style="height:${max > 0 ? Math.max(2, (v / max) * 100).toFixed(1) : 2}%" title="${Math.round(v)}%"></i>`)
+        .join("");
+      return `<div class="dt-bars">${bars}</div><div class="dt-axis">${labels.map((l) => `<span>${esc(l)}</span>`).join("")}</div>`;
+    }
+
+    _detailsHtml(items, S) {
+      const open = !!this._open;
+      const toggle = `<div class="dt-toggle" data-toggle="1" tabindex="0" role="button" aria-expanded="${open}"><span>${esc(
+        S.details
+      )}</span><ha-icon icon="mdi:chevron-${open ? "up" : "down"}"></ha-icon></div>`;
+      if (!open) return `<div class="dt">${toggle}</div>`;
+      const long = this._long;
+      let body;
+      if (!long) body = `<div class="dt-note">${esc(S.dt_loading)}</div>`;
+      else if (!items.some((it) => (long[it.id] || []).length)) body = `<div class="dt-note">${esc(S.dt_none)}</div>`;
+      else {
+        const now = Date.now();
+        const days = this._detailDays();
+        const span = days * 24 * HOUR;
+        // the recorder purges old data (10 days by default): say so when the span is longer than what it has
+        const first = Math.min(...items.map((it) => ((long[it.id] || [])[0] || { t: now }).t));
+        const have = Math.ceil((now - first) / (24 * HOUR));
+        const short = have < days - 1 ? `<div class="dt-note">${esc(fmt(S.dt_short, { n: have }))}</div>` : "";
+        const skin = !["default", "minimal"].includes(this._config.style);
+        const charts = items
+          .map((it) => {
+            const pts = (long[it.id] || []).filter((p) => p.t >= now - span);
+            if (it.value != null) pts.push({ t: now, v: it.value });
+            if (pts.length < 2) return "";
+            const d = stepPath(pts, now - span, span, 100, 40);
+            const col = skin ? "currentColor" : it.color;
+            return `<div class="dt-name">${esc(it.name)}</div>
+              <svg class="dt-chart" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">
+                <path d="${d} V40 H${pts[0].t <= now - span ? 0 : (((pts[0].t - now + span) / span) * 100).toFixed(2)} Z" style="fill:${esc(col)};opacity:.15"></path>
+                <path d="${d}" style="stroke:${esc(col)}" class="spark-line"></path>
+              </svg>`;
+          })
+          .join("");
+        const pickSeries = (test) => {
+          const it = items.find((x) => test(x.kind) && (long[x.id] || []).length > 1) || items.find((x) => (long[x.id] || []).length > 1);
+          return it ? long[it.id] : [];
+        };
+        const session = pickSeries((k) => k === "session");
+        const weekly = pickSeries((k) => k === "weekly_all");
+        const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        const lang = langOf(this._hass);
+        // 2024-01-01 was a Monday
+        const dayNames = DAYS.map((_, i) => new Date(Date.UTC(2024, 0, 1 + i, 12)).toLocaleDateString(lang, { weekday: "short", timeZone: "UTC" }));
+        const hours = this._buckets(session, 24, (x) => Number(x.hour) % 24);
+        const byDay = this._buckets(weekly, 7, (x) => DAYS.indexOf(x.weekday));
+        body = `<div class="dt-head">${esc(fmt(S.dt_week, { n: days }))}</div>${short}${charts}
+          <div class="dt-head">${esc(S.dt_hours)}</div>${this._barsHtml(hours, ["0", "6", "12", "18", "24"])}
+          <div class="dt-head">${esc(S.dt_days)}</div>${this._barsHtml(byDay, dayNames)}`;
+      }
+      return `<div class="dt dt-open">${toggle}<div class="dt-body">${body}</div></div>`;
+    }
+
     _valueAt(series, t) {
       let v = null;
       for (const p of series) {
@@ -1966,7 +2345,10 @@
 
     _forecast(it, S) {
       if (!this._config.show_forecast || it.value == null || !it.resetsAt || !it.windowMs) return null;
-      if (it.value >= 100) return { text: S.fc_reached, warn: true };
+      if (it.value >= 100) {
+        it.hitAt = Date.now();
+        return { text: S.fc_reached, warn: true };
+      }
       const series = this._hist && this._hist[it.id];
       if (!series) return null;
       const now = Date.now();
@@ -1981,7 +2363,19 @@
       const rate = (it.value - v0) / Math.max(1, now - start); // percent per ms
       const hit = rate > 0 ? now + (100 - it.value) / rate : Infinity;
       if (hit >= reset) return this._config.show_forecast_ok ? { text: S.fc_ok, warn: false } : null;
+      it.hitAt = hit;
       return { text: fmt(S.fc_hit, { t: this._fmtAbs(new Date(hit)) }), warn: true };
+    }
+
+    // percent per hour (session) or per day (weekly) that can be used evenly until the reset
+    _budget(it, S) {
+      if (!this._config.show_budget || it.value == null || it.value >= 100 || !it.resetsAt) return "";
+      const left = new Date(it.resetsAt).getTime() - Date.now();
+      if (!(left > 60e3)) return "";
+      const weekly = it.windowMs === WINDOWS.weekly;
+      const v = ((100 - it.value) / left) * (weekly ? 24 * HOUR : HOUR);
+      const txt = v.toLocaleString(langOf(this._hass), { maximumFractionDigits: v < 10 ? 1 : 0 });
+      return fmt(weekly ? S.budget_d : S.budget_h, { v: txt });
     }
 
     _spark(it, color) {
@@ -2016,8 +2410,10 @@
     }
 
     _fcHtml(it, cls) {
-      if (!it.forecast) return "";
-      return `<div class="${cls}${it.forecast.warn ? " fc-warn" : ""}">${esc(it.forecast.text)}</div>`;
+      const fc = it.forecast
+        ? `<div class="${cls}${it.forecast.warn ? " fc-warn" : ""}">${esc(it.forecast.text)}</div>`
+        : "";
+      return fc + (it.budget ? `<div class="${cls} fc-budget">${esc(it.budget)}</div>` : "");
     }
 
     _fmtAbs(t) {
@@ -2221,6 +2617,7 @@
           resetParts,
         };
         it.forecast = this._forecast(it, S);
+        it.budget = this._budget(it, S);
         return it;
       });
     }
@@ -2400,7 +2797,7 @@
       const pct = clampPct(it.value);
       const txt = it.value == null ? esc(S.unavailable) : `${Math.round(it.value)}&nbsp;%`;
       return `
-        <div class="row" data-entity="${esc(it.id)}" tabindex="0" role="button">
+        <div class="row" data-entity="${esc(it.id)}"${it.binding ? " data-binding" : ""} tabindex="0" role="button">
           <div class="row-head">
             <span class="name">${esc(it.name)}</span>
             <span class="pct" style="color:${esc(this._valueColor(it))}">${txt}</span>
@@ -2417,7 +2814,7 @@
       const circ = 2 * Math.PI * r;
       const dash = (clampPct(it.value) / 100) * circ;
       return `
-        <div class="ring-item" data-entity="${esc(it.id)}" tabindex="0" role="button">
+        <div class="ring-item" data-entity="${esc(it.id)}"${it.binding ? " data-binding" : ""} tabindex="0" role="button">
           <div class="ring">
             <svg viewBox="0 0 88 88" aria-hidden="true">
               <circle cx="44" cy="44" r="${r}" class="track"></circle>
@@ -2447,7 +2844,7 @@
           : "";
       subs = this._spark(it, it.color) + subs + this._fcHtml(it, "fc");
       return `
-        <div class="col" data-entity="${esc(it.id)}" tabindex="0" role="button">
+        <div class="col" data-entity="${esc(it.id)}"${it.binding ? " data-binding" : ""} tabindex="0" role="button">
           <div class="col-name">${esc(it.name)}</div>
           <div class="col-pct" style="color:${esc(this._valueColor(it))}">${txt}</div>
           <div class="bar"><div class="fill" style="width:${clampPct(it.value)}%;background:${esc(it.color)}"></div>${this._paceMarker(it)}</div>
@@ -2511,7 +2908,7 @@
               ? `<ha-icon class="m-warn" icon="mdi:alert-outline" title="${esc(it.forecast.text)}"></ha-icon>`
               : "";
           return `
-          <div class="m-row" data-entity="${esc(it.id)}" tabindex="0" role="button">
+          <div class="m-row" data-entity="${esc(it.id)}"${it.binding ? " data-binding" : ""} tabindex="0" role="button">
             <span class="m-name" title="${esc(it.name)}">${esc(it.short)}</span>
             <div class="bar m-bar"><div class="fill" style="width:${clampPct(it.value)}%;background:${esc(it.color)}"></div>${this._paceMarker(it)}</div>
             <span class="m-pct" style="color:${esc(this._valueColor(it))}">${warn}${pctText(it.value)}</span>
@@ -2542,7 +2939,7 @@
         .map((it, i) => {
           const col = this._skinColor(it, TERMINAL_COLOR, i);
           return `
-          <div class="t-item" data-entity="${esc(it.id)}" tabindex="0" role="button" style="--c:${esc(col)}">
+          <div class="t-item" data-entity="${esc(it.id)}"${it.binding ? " data-binding" : ""} tabindex="0" role="button" style="--c:${esc(col)}">
             <div class="t-label">${esc(it.short)}</div>
             <div class="t-val">${pctText(it.value)}</div>
             <div class="t-used">${esc(S.used)}</div>
@@ -2581,7 +2978,7 @@
         .map((it, i) => {
           const col = this._skinColor(it, RETRO_COLOR, i);
           return `
-          <div class="w-row" data-entity="${esc(it.id)}" tabindex="0" role="button">
+          <div class="w-row" data-entity="${esc(it.id)}"${it.binding ? " data-binding" : ""} tabindex="0" role="button">
             <div class="w-label">${esc(it.short)} ${esc(S.used)}</div>
             <div class="w-line">
               <div class="w-track"><div class="w-fill" style="width:${clampPct(it.value)}%;--c:${esc(col)}"></div>${this._paceMarker(it, "pace w-pace")}</div>
@@ -2605,6 +3002,7 @@
               ${all.length ? rows : `<div class="w-sub">${this._emptyHtml(S)}</div>`}
               ${this._staleHtml(S, "w-error w-stale")}
               ${this._errorHtml(err, S, "w-error")}
+              <!--details-->
             </div>
           </div>
         </ha-card>`;
@@ -2618,7 +3016,7 @@
         .map((it, i) => {
           const col = this._skinColor(it, SYNTH_COLORS, i);
           return `
-          <div class="s-row" data-entity="${esc(it.id)}" tabindex="0" role="button" style="--c:${esc(col)}">
+          <div class="s-row" data-entity="${esc(it.id)}"${it.binding ? " data-binding" : ""} tabindex="0" role="button" style="--c:${esc(col)}">
             <div class="s-label">${esc(it.short)} ${esc(S.used)}</div>
             <div class="s-line">
               <div class="s-track"><div class="s-fill" style="width:${clampPct(it.value)}%"></div>${this._paceMarker(it, "pace s-pace")}</div>
@@ -2669,7 +3067,7 @@
           const col = this._statusColor(it, { ...PAPER, none: PAPER.accent, base: PAPER.accent });
           const pct = clampPct(it.value);
           return `
-          <div class="p-row" data-entity="${esc(it.id)}" tabindex="0" role="button" style="--c:${esc(col)}">
+          <div class="p-row" data-entity="${esc(it.id)}"${it.binding ? " data-binding" : ""} tabindex="0" role="button" style="--c:${esc(col)}">
             <div class="p-head">
               <span class="p-name">${esc(it.name)}</span>
               <span class="p-pct">${it.value == null ? esc(S.unavailable) : `${Math.round(it.value)}<small>%</small>`}</span>
@@ -2707,7 +3105,7 @@
           const pct = clampPct(it.value);
           const pace = this._paceMarker(it, "mu-pace");
           return `
-          <div class="mu-row" data-entity="${esc(it.id)}" tabindex="0" role="button" style="--c:${esc(col)};--p:${pct}%">
+          <div class="mu-row" data-entity="${esc(it.id)}"${it.binding ? " data-binding" : ""} tabindex="0" role="button" style="--c:${esc(col)};--p:${pct}%">
             <div class="mu-head">
               <span class="mu-name">${esc(it.name)}</span>
               <span class="mu-pct">${it.value == null ? esc(S.unavailable) : `${Math.round(it.value)}<small>%</small>`}</span>
@@ -2761,8 +3159,9 @@
           else if (c.show_reset && it.reset) subs.push(dotText(it.reset, "dm-small", "#8c8c8c"));
           if (it.forecast)
             subs.push(dotText(it.forecast.text, "dm-small", it.forecast.warn ? MATRIX.warning : "#8c8c8c"));
+          if (it.budget) subs.push(dotText(it.budget, "dm-small", "#8c8c8c"));
           return `
-          <div class="dm-row" data-entity="${esc(it.id)}" tabindex="0" role="button">
+          <div class="dm-row" data-entity="${esc(it.id)}"${it.binding ? " data-binding" : ""} tabindex="0" role="button">
             <div class="dm-head">${dotText(it.short, "dm-label", "#bdbdbd")}${dotText(value, "dm-big", col)}</div>
             ${bar}
             ${subs.map((x) => `<div class="dm-subline">${x}</div>`).join("")}
@@ -2790,7 +3189,7 @@
           const crit = it.value != null && it.value >= c.critical_threshold;
           const pace = this._paceMarker(it, "ei-pace");
           return `
-          <div class="ei-row" data-entity="${esc(it.id)}" tabindex="0" role="button">
+          <div class="ei-row" data-entity="${esc(it.id)}"${it.binding ? " data-binding" : ""} tabindex="0" role="button">
             <div class="ei-head">
               <span class="ei-name">${esc(it.name)}</span>
               <span class="ei-pct${crit ? " ei-crit" : ""}">${it.value == null ? esc(S.unavailable) : `${Math.round(it.value)}%`}</span>
@@ -2800,6 +3199,7 @@
             ${this._spark(it, "#000")}
             ${c.show_reset && it.reset ? `<div class="ei-sub">${esc(it.reset)}</div>` : ""}
             ${it.forecast ? `<div class="ei-sub${it.forecast.warn ? " ei-warn" : ""}">${it.forecast.warn ? "▲ " : ""}${esc(it.forecast.text)}</div>` : ""}
+            ${it.budget ? `<div class="ei-sub">${esc(it.budget)}</div>` : ""}
           </div>`;
         })
         .join("");
@@ -2862,8 +3262,9 @@
           if (c.show_reset && it.reset) notes.push(`<div class="sh-note"># ${esc(it.reset)}</div>`);
           if (it.forecast)
             notes.push(`<div class="sh-note ${it.forecast.warn ? "sh-warn" : ""}">${it.forecast.warn ? "warning: " : "# "}${esc(it.forecast.text)}</div>`);
+          if (it.budget) notes.push(`<div class="sh-note"># ${esc(it.budget)}</div>`);
           return `
-          <div class="sh-row" data-entity="${esc(it.id)}" tabindex="0" role="button" style="--c:${esc(col)}">
+          <div class="sh-row" data-entity="${esc(it.id)}"${it.binding ? " data-binding" : ""} tabindex="0" role="button" style="--c:${esc(col)}">
             <span class="sh-label">${esc(it.short)}</span>
             <span class="sh-meter">[<span class="sh-track"><span class="sh-fill" style="width:${clampPct(it.value)}%">${BAR}</span>${pace}<span class="sh-pct">${esc(pct)}</span></span>]</span>
             ${notes.length ? `<div class="sh-notes">${notes.join("")}</div>` : ""}
@@ -2899,7 +3300,7 @@
           const col = this._statusColor(it, { ...pal, none: "var(--cu-label3)", base: pal.tint });
           const sub = c.show_reset && it.reset ? esc(it.reset) : "";
           return `
-          <div class="cu-row" data-entity="${esc(it.id)}" tabindex="0" role="button" style="--c:${esc(col)}">
+          <div class="cu-row" data-entity="${esc(it.id)}"${it.binding ? " data-binding" : ""} tabindex="0" role="button" style="--c:${esc(col)}">
             <div class="cu-head">
               <span class="cu-name">${esc(it.name)}</span>
               <span class="cu-pct">${it.value == null ? esc(S.unavailable) : `${Math.round(it.value)}<small>%</small>`}</span>
@@ -2956,6 +3357,12 @@
           }
         }
       }
+      // per account: the limit that will stop you first (already used up, or hit before its reset)
+      for (const a of c.highlight_binding ? accs : []) {
+        const hit = items.filter((it) => a.ids.includes(it.id) && it.hitAt != null && it.hitAt < new Date(it.resetsAt).getTime());
+        hit.sort((x, y) => x.hitAt - y.hitAt || new Date(y.resetsAt) - new Date(x.resetsAt));
+        if (hit.length && a.ids.length > 1) hit[0].binding = true;
+      }
       const extra = accs.map((a) => this._extraItem(a, S, multi)).filter(Boolean);
       const err = accs.map((a) => this._apiError(a, multi)).filter(Boolean);
 
@@ -2972,6 +3379,11 @@
       else if (c.style === "eink") card = this._renderEink(items, extra, err, S);
       else card = this._renderDefault(items, extra, err, S);
 
+      // skins with a frame mark where the details go, all others get them at the end of the card
+      const details = c.show_details && items.length ? this._detailsHtml(items, S) : "";
+      card = card.includes("<!--details-->")
+        ? card.replace("<!--details-->", details)
+        : card.replace(/<\/ha-card>\s*$/, `${details}</ha-card>`);
       const isSkin = !["default", "minimal"].includes(c.style);
       const f = isSkin ? resolveFont(c) : { family: "inherit", pixel: false };
       if (f.pixel) ensureFont();
@@ -3456,6 +3868,29 @@
     .cu-error { color: var(--cu-red); }
     .cu-stale { color: var(--cu-orange); }
     .cupertino [role="button"]:focus-visible { outline: 3px solid color-mix(in srgb, var(--cu-tint) 60%, transparent); outline-offset: -3px; border-radius: 12px; }
+    /* binding limit: the one that stops you first */
+    [data-binding] { --bind: var(--warning-color, #ffa000); border-radius: 6px;
+      background: color-mix(in srgb, var(--bind) 14%, transparent);
+      box-shadow: 0 0 0 6px color-mix(in srgb, var(--bind) 14%, transparent); }
+    .skin [data-binding] { --bind: currentColor; }
+    .m-row[data-binding] { background: none; box-shadow: none; }
+    .m-row[data-binding] .m-name { color: var(--bind); font-weight: 700; }
+    .eink [data-binding] { background: none; box-shadow: none; outline: 2px solid #000; outline-offset: 4px; }
+
+    /* expandable details */
+    .dt { margin-top: 12px; font-size: .85em; }
+    .matrix .dt { color: #bdbdbd; font-family: var(--paper-font-body1_-_font-family, sans-serif); padding: 0 4px 4px; }
+    .dt-toggle { display: flex; align-items: center; justify-content: center; gap: 4px; cursor: pointer; opacity: .7; user-select: none; }
+    .dt-toggle:hover, .dt-toggle:focus-visible { opacity: 1; outline: none; }
+    .dt-toggle ha-icon { --mdc-icon-size: 18px; }
+    .dt-body { margin-top: 6px; }
+    .dt-head { margin: 10px 0 4px; font-weight: 600; opacity: .85; }
+    .dt-name, .dt-note { opacity: .7; margin-top: 4px; }
+    .dt-chart { display: block; width: 100%; height: 40px; overflow: visible; }
+    .dt-bars { display: flex; align-items: flex-end; gap: 2px; height: 40px; }
+    .dt-bars i { flex: 1; background: currentColor; opacity: .55; border-radius: 2px 2px 0 0; }
+    .default .dt-bars i, .minimal .dt-bars i { background: var(--primary-color); opacity: .8; }
+    .dt-axis { display: flex; justify-content: space-between; opacity: .6; font-size: .9em; margin-top: 2px; }
   `;
 
   // ---------------------------------------------------------------- Editor
@@ -3545,8 +3980,10 @@
       ]),
       section(E.analysis, "mdi:chart-timeline-variant", [
         pair(bool("show_pace"), bool("show_forecast")),
-        bool("show_forecast_ok"),
-        pair(bool("show_history"), numField("history_hours", 1, 48, "h")),
+        pair(bool("show_forecast_ok"), bool("highlight_binding")),
+        pair(bool("show_history"), numField("history_hours", 1, 48, E.unit_hours)),
+        pair(bool("show_budget"), bool("show_details")),
+        numField("details_days", 1, 90, E.unit_days),
       ]),
       section(E.actions, "mdi:gesture-tap", [
         { name: "tap_action", selector: { ui_action: {} } },
@@ -3560,7 +3997,7 @@
     "title", "style", "layout", "color_mode", "show_logo", "icon", "logo_url", "logo_color", "logo_size",
     "entities", "filter", "show_title", "show_reset", "reset_display", "show_extra_usage",
     "show_api_error", "warning_threshold", "critical_threshold", "status_colors", "font",
-    "show_pace", "show_forecast", "show_forecast_ok", "show_history", "history_hours", "color_values", "stale_minutes",
+    "show_pace", "show_forecast", "show_forecast_ok", "show_history", "history_hours", "show_budget", "show_details", "details_days", "highlight_binding", "color_values", "stale_minutes",
     "color_ok", "color_warning", "color_critical", "tap_action", "hold_action", "double_tap_action",
     "font_custom",
   ];
@@ -3692,6 +4129,88 @@
 
   if (!customElements.get(CARD_TAG)) customElements.define(CARD_TAG, ClaudeUsageCard);
   if (!customElements.get(EDITOR_TAG)) customElements.define(EDITOR_TAG, ClaudeUsageCardEditor);
+
+  // ------------------------------------------------------------ tile card feature
+
+  // a slim usage bar with pace marker and countdown under a tile card of a limit sensor
+  class ClaudeUsageFeature extends HTMLElement {
+    static getStubConfig() {
+      return { type: `custom:${FEATURE_TAG}` };
+    }
+
+    setConfig(config) {
+      if (!config) throw new Error("Invalid configuration");
+      this._config = config;
+      this._render();
+    }
+
+    set hass(hass) {
+      this._hass = hass;
+      this._render();
+    }
+
+    // newer Home Assistant passes context, older versions stateObj
+    set context(context) {
+      this._context = context;
+      this._render();
+    }
+
+    set stateObj(stateObj) {
+      this._stateObj = stateObj;
+      this._render();
+    }
+
+    connectedCallback() {
+      clearInterval(this._timer);
+      this._timer = setInterval(() => this._render(), 30000);
+    }
+
+    disconnectedCallback() {
+      clearInterval(this._timer);
+    }
+
+    _render() {
+      const id = (this._context && this._context.entity_id) || (this._stateObj && this._stateObj.entity_id);
+      const st = (this._hass && id && this._hass.states[id]) || this._stateObj;
+      if (!st || !st.attributes) return;
+      const card = ClaudeUsageCard.prototype;
+      const value = num(st);
+      const color = card._color.call({ _config: DEFAULTS }, value, st.attributes.severity);
+      const reset = st.attributes.resets_at ? new Date(st.attributes.resets_at).getTime() : NaN;
+      const left = reset - Date.now();
+      const windowMs = windowOf(st.attributes.kind);
+      const pace = windowMs && Number.isFinite(left) ? Math.min(100, Math.max(0, (1 - left / windowMs) * 100)) : null;
+      const html = `<style>
+          :host { display: flex; align-items: center; gap: 10px; height: var(--feature-height, 42px); padding: 0 2px; box-sizing: border-box; }
+          .bar { position: relative; flex: 1; height: 8px; border-radius: 4px; background: var(--divider-color, rgba(127,127,127,.25)); }
+          .fill { height: 100%; border-radius: 4px; }
+          .pace { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--primary-text-color); opacity: .55; }
+          .t { font-size: 12px; color: var(--secondary-text-color); white-space: nowrap; font-variant-numeric: tabular-nums; }
+        </style>
+        <div class="bar"><div class="fill" style="width:${clampPct(value)}%;background:${esc(color)}"></div>${
+          pace != null ? `<div class="pace" style="left:${pace.toFixed(2)}%"></div>` : ""
+        }</div>${Number.isFinite(left) ? `<span class="t">${esc(left > 0 ? card._compactDuration(left) : strings(this._hass).resets_now)}</span>` : ""}`;
+      if (html === this._html) return;
+      this._html = html;
+      if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+      this.shadowRoot.innerHTML = html;
+    }
+  }
+
+  if (!customElements.get(FEATURE_TAG)) customElements.define(FEATURE_TAG, ClaudeUsageFeature);
+  window.customCardFeatures = window.customCardFeatures || [];
+  if (!window.customCardFeatures.some((f) => f.type === FEATURE_TAG)) {
+    window.customCardFeatures.push({
+      type: FEATURE_TAG,
+      name: "Claude usage bar",
+      configurable: false,
+      supported: (stateObj) => !!stateObj && isLimitSensor(stateObj.entity_id, stateObj),
+      isSupported: (hass, context) => {
+        const id = context && context.entity_id;
+        return !!(hass && id) && isLimitSensor(id, hass.states[id]);
+      },
+    });
+  }
 
   window.customCards = window.customCards || [];
   if (!window.customCards.some((c) => c.type === CARD_TAG)) {

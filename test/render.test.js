@@ -194,6 +194,67 @@ cases.push({ style: "default", show_title: false, show_logo: false, show_pace: f
   for (const callApi of [undefined, async () => { throw new Error("404"); }, async () => ({})])
     assert.ok((await stale({ states: old, callApi })).includes("2 h 0 min"), "stale: falls back to last_updated");
 
+  // budget, binding limit and details
+  {
+    const card = new Card();
+    card.setConfig({ show_budget: true });
+    card.hass = hassFor("en", false);
+    const html = card.shadowRoot.innerHTML;
+    assert.ok(/Available: [\d.]+%\/h until reset/.test(html), "budget per hour for the session");
+    assert.ok(/Available: [\d.]+%\/day until reset/.test(html), "budget per day for weekly limits");
+    assert.ok((html.match(/" data-binding/g) || []).length <= 1, "at most one binding limit");
+    card.disconnectedCallback();
+  }
+  for (const style of STYLES) {
+    const full = { ...states, ...limit("weekly_opus_limit_usage", 100, "weekly_opus", 80, "Opus") };
+    const card = new Card();
+    card.setConfig({ style, show_budget: true, show_details: true });
+    card.hass = { ...hassFor("de", false), states: full };
+    const closed = card.shadowRoot.innerHTML;
+    assert.ok(closed.includes('data-toggle="1"') && !closed.includes(`class="dt-body"`), `${style}: details closed`);
+    assert.strictEqual((closed.match(/" data-binding/g) || []).length, 1, `${style}: one binding limit`);
+    assert.ok(closed.includes(`data-entity="${P}weekly_opus_limit_usage" data-binding`), `${style}: used-up limit is binding`);
+    card._toggleDetails();
+    for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r, 0));
+    const html = card.shadowRoot.innerHTML;
+    for (const t of ["Letzte 7 Tage", "Der Recorder hat nur 1 Tage", "Verbrauch nach Uhrzeit", `class="dt-chart"`, `class="dt-bars"`]) assert.ok(html.includes(t), `${style}: details show ${t}`);
+    for (const bad of ["undefined", "NaN", "[object Object]"]) assert.ok(!html.includes(bad), `${style} details: output contains "${bad}"`);
+    card.disconnectedCallback();
+  }
+  {
+    const full = { ...states, ...limit("weekly_opus_limit_usage", 100, "weekly_opus", 80, "Opus") };
+    const card = new Card();
+    card.setConfig({ highlight_binding: false });
+    card.hass = { ...hassFor("en", false), states: full };
+    assert.ok(!card.shadowRoot.innerHTML.includes('" data-binding'), "highlight_binding: false turns the highlight off");
+    card.disconnectedCallback();
+  }
+
+  {
+    const card = new Card();
+    card.setConfig({ show_details: true, details_days: 3 });
+    card.hass = hassFor("en", false);
+    card._toggleDetails();
+    for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r, 0));
+    assert.ok(card.shadowRoot.innerHTML.includes("Last 3 days"), "details_days sets the span");
+    card.disconnectedCallback();
+  }
+
+  // tile card feature
+  {
+    const Feature = defined["claude-usage-feature"];
+    assert.ok(Feature && window.customCardFeatures.some((f) => f.type === "claude-usage-feature"), "feature is registered");
+    const entry = window.customCardFeatures[0];
+    const hass = hassFor("en", false);
+    assert.ok(entry.isSupported(hass, { entity_id: ids[0] }) && entry.supported({ entity_id: ids[0], ...states[ids[0]] }), "feature supports limit sensors");
+    assert.ok(!entry.isSupported(hass, { entity_id: P + "extra_usage" }), "feature ignores other sensors");
+    const f = new Feature();
+    f.setConfig({ type: "custom:claude-usage-feature" });
+    f.hass = hass;
+    f.context = { entity_id: ids[0] };
+    assert.ok(f.shadowRoot.innerHTML.includes("width:46%") && f.shadowRoot.innerHTML.includes('class="pace"'), "feature draws bar and pace");
+  }
+
   // every language has exactly the keys of English
   const src = require("node:fs").readFileSync(require.resolve("../dist/claude-usage-card.js"), "utf8");
   const STRINGS = eval(`(${src.match(/const STRINGS = (\{[\s\S]*?\n  \});/)[1]})`);

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.0
+
+More than a display: the card now tells you how much you can still use, which limit will stop you first, and when you usually work.
+
+- **Available per hour** (`show_budget`, off by default): a line like "Available: 17%/h until reset" under every limit. It is what is left of the limit divided by the time until the reset. For example, at 49% with 3 hours left you can use (100 − 49) / 3 = 17% per hour; use less and the limit lasts until the reset. Weekly limits show it per day.
+- **The limit that stops you first is highlighted** (`highlight_binding`, on by default): when a limit is used up or the forecast reaches 100% before its reset, its row gets a light background. Useful when the weekly limit runs out before the session does. Needs the forecast.
+- **Details to expand** (`show_details`, off by default): tap "Details" at the bottom of the card to see the history of every limit over the last days, your usage by time of day and by weekday. Set the span with `details_days` (7 by default). The data comes from the recorder, which keeps 10 days unless you changed it; the card tells you when it has fewer days.
+- **Tile card feature**: a slim usage bar with pace marker and countdown for the built-in tile card. Add a tile for a limit sensor and choose **Add feature → Claude usage bar**, or use `type: custom:claude-usage-feature`.
+- Editor: units now read "hours" and "days" in your language.
+- New: a Buy me a coffee link at the bottom of the card editor.
+
 ## 1.2.2
 
 Just a quick fix: the card no longer claims your data is old when only the values have not changed.

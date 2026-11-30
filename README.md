@@ -20,6 +20,10 @@ The card only reads sensors. The data comes from the **[Claude Usage integration
 - Extra usage (only when enabled) and API error hint
 - Visual editor; 15 languages: English, German, French, Spanish, Dutch, Italian, Polish, Portuguese, Swedish, Danish, Norwegian, Finnish, Czech, Romanian and Icelandic
 - Pace marker: shows where you would be with even usage across the period
+- Available until reset: how much you can still use per hour or per day (optional)
+- The limit that will stop you first is highlighted (uses the forecast, can be turned off)
+- Details to expand: history of the last days, usage by time of day and by weekday (optional)
+- Tile card feature: a slim usage bar for the built-in tile card
 - Forecast: when the limit will be reached at the current rate (from HA history)
 - Mini history: sparkline of the last hours
 - Configurable tap, hold and double tap actions (default: more-info)
@@ -149,6 +153,29 @@ show_forecast: false
 show_reset: false
 ```
 
+## Available per hour and details
+
+`show_budget` adds a line like "Available: 17%/h until reset" to every limit: what is left of the limit, divided by the time until the reset. Use less than that per hour (per day for weekly limits) and the limit lasts until the reset.
+
+`show_details` adds "Details" at the bottom of the card. Tap it to see the history of every limit over the last days (`details_days`, 7 by default), your usage by time of day and by weekday. The data comes from the recorder, so it can only show as many days as the recorder keeps (10 by default).
+
+The limit that will stop you first, because it is used up or the forecast reaches 100% before its reset, is highlighted (`highlight_binding`).
+
+<img src="https://raw.githubusercontent.com/darki79/claude-usage-card/main/docs/images/details.png" alt="Card with available per hour, highlighted limit and open details" width="400">
+
+## Tile card feature
+
+The file also brings a feature for the built-in tile card: a slim bar with pace marker and countdown under a limit sensor. For forecast, history and all limits at a glance, use the card. In the tile card editor choose **Add feature → Claude usage bar**, or in YAML:
+
+```yaml
+type: tile
+entity: sensor.claude_usage_session_limit_usage
+features:
+  - type: custom:claude-usage-feature
+```
+
+<img src="https://raw.githubusercontent.com/darki79/claude-usage-card/main/docs/images/tile-feature.png" alt="Tile cards with the Claude usage bar" width="400">
+
 ## Options
 
 | Option | Default | Description |
@@ -185,6 +212,10 @@ show_reset: false
 | `stale_minutes` | `30` | Show "Last update … ago" when no fresh data arrived for this many minutes (`0` = off) |
 | `tap_action` / `hold_action` / `double_tap_action` | `more-info` / `none` / `none` | Standard Home Assistant actions; `entity` is the tapped sensor |
 | `history_hours` | `6` | Time span of the sparkline in hours |
+| `highlight_binding` | `true` | Highlight the limit that will stop you first (used up, or hit before its reset by the forecast); needs `show_forecast` |
+| `show_budget` | `false` | Available until the reset: how many percent per hour (session) or per day (weekly) you can use evenly |
+| `show_details` | `false` | Expandable section below the limits: history of every limit over the last days, usage by time of day and by weekday. Needs the recorder |
+| `details_days` | `7` | Days shown in the details (1–90). The recorder keeps 10 days by default (`purge_keep_days`); the card says so when it has fewer |
 
 ## Logo
 

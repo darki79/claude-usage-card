@@ -217,7 +217,7 @@ cases.push({ style: "default", show_title: false, show_logo: false, show_pace: f
     card._toggleDetails();
     for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r, 0));
     const html = card.shadowRoot.innerHTML;
-    for (const t of ["Letzte 7 Tage", "Der Recorder hat nur 1 Tage", "Verbrauch nach Uhrzeit", `class="dt-chart"`, `class="dt-bars"`]) assert.ok(html.includes(t), `${style}: details show ${t}`);
+    for (const t of ["Letzte 7 Tage", "Der Recorder hat nur 1 Tag<", "Verbrauch nach Uhrzeit", `class="dt-chart"`, `class="dt-bars"`]) assert.ok(html.includes(t), `${style}: details show ${t}`);
     for (const bad of ["undefined", "NaN", "[object Object]"]) assert.ok(!html.includes(bad), `${style} details: output contains "${bad}"`);
     card.disconnectedCallback();
   }
